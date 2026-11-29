@@ -53,6 +53,7 @@ export default function App() {
   const [pickups, setPickups] = useState<Record<string, Pickup[]>>({});
   const [history, setHistory] = useState<Transaction[]>([]);
   const [quantity, setQuantity] = useState("");
+
 const classes = INITIAL_CLASSES;
 
 useEffect(() => {
@@ -66,7 +67,10 @@ useEffect(() => {
       }
     } catch (error: unknown) {
       const message =
-        error instanceof Error ? error.message : "Gagal membuat sesi login.";
+        error instanceof Error
+          ? error.message
+          : "Gagal membuat sesi login.";
+
       Alert.alert("Koneksi gagal", message);
     } finally {
       setAuthReady(true);
@@ -81,112 +85,79 @@ const handlePinLogin = async () => {
     Alert.alert("PIN tidak valid", "PIN harus terdiri dari 8 angka.");
     return;
   }
-    if (!/^\d{8}$/.test(pin)) {
-      Alert.alert("PIN tidak valid", "PIN harus terdiri dari 8 angka.");
-      return;
-    }  useEffect(() => {
-    const createSession = async () => {
-      try {
-        const { data } = await supabase.auth.getSession();
 
-        if (!data.session) {
-          const { error } = await supabase.auth.signInAnonymously();
-          if (error) throw error;
-        }
-      } catch (error: unknown) {
-        const message =
-          error instanceof Error ? error.message : "Gagal membuat sesi login.";
-        Alert.alert("Koneksi gagal", message);
-      } finally {
-        setAuthReady(true);
-      }
-
-    if (!authReady) {
-      Alert.alert("Tunggu sebentar", "Sesi login sedang disiapkan.");
-      return;
-    }
-
-    setLoginLoading(true);
-
-    try {
-      let { data } = await supabase.auth.getSession();
-
-      if (!data.session) {
-        const { error: sessionError } =
-          await supabase.auth.signInAnonymously();
-
-        if (sessionError) throw sessionError;
-
-        ({ data } = await supabase.auth.getSession());
-      }
-
-      const isAdmin = loginClass === "ADMIN";
-      const classId = isAdmin
-        ? null
-        : INITIAL_CLASSES.indexOf(loginClass) + 1;
-
-const { data: result, error } = await supabase.functions.invoke(
-  "verify-pin",
-  {
-    body: {
-      access_type: isAdmin ? "admin" : "class",
-      class_id: classId,
-      pin,
-    },
+  if (!authReady) {
+    Alert.alert("Tunggu sebentar", "Sesi login sedang disiapkan.");
+    return;
   }
-);
 
-if (error) {
-  let detail = error.message;
+  setLoginLoading(true);
 
   try {
-    const response = await error.context.clone().text();
-    detail = response || detail;
-  } catch {
-    // Gunakan pesan error awal.
-  }
+    let { data } = await supabase.auth.getSession();
 
-  throw new Error(detail);
-}
+    if (!data.session) {
+      const { error: sessionError } =
+        await supabase.auth.signInAnonymously();
 
-if (result?.error) {
-  throw new Error(result.error);
-}
+      if (sessionError) throw sessionError;
 
-      setRole(isAdmin ? "admin" : "siswa");
+      ({ data } = await supabase.auth.getSession());
+    }
 
-      if (!isAdmin) {
-        setClassName(loginClass);
-        setSelectedClass(loginClass);
-      } else {
-        setSelectedClass("X-1");
+    const isAdmin = loginClass === "ADMIN";
+    const classId = isAdmin
+      ? null
+      : INITIAL_CLASSES.indexOf(loginClass) + 1;
+
+    const { data: result, error } =
+      await supabase.functions.invoke("verify-pin", {
+        body: {
+          access_type: isAdmin ? "admin" : "class",
+          class_id: classId,
+          pin,
+        },
+      });
+
+    if (error) {
+      let detail = error.message;
+
+      try {
+        const response = await error.context.clone().text();
+        detail = response || detail;
+      } catch {
+        // Gunakan pesan error awal.
       }
 
-      setPin("");
-
-} catch (error: unknown) {
-  let message =
-    error instanceof Error ? error.message : "Terjadi kesalahan login.";
-
-  const context = (error as { context?: Response })?.context;
-
-  if (context) {
-    try {
-      const responseData = await context.clone().json();
-      if (responseData?.error) {
-        message = responseData.error;
-      }
-    } catch {
-      // Gunakan pesan error awal jika respons bukan JSON.
+      throw new Error(detail);
     }
+
+    if (result?.error) {
+      throw new Error(result.error);
+    }
+
+    setRole(isAdmin ? "admin" : "siswa");
+
+    if (!isAdmin) {
+      setClassName(loginClass);
+      setSelectedClass(loginClass);
+    } else {
+      setSelectedClass("X-1");
+    }
+
+    setPin("");
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Terjadi kesalahan login.";
+
+    Alert.alert("Login gagal", message);
+  } finally {
+    setLoginLoading(false);
   }
+};
 
-  Alert.alert("Login gagal", message);
-} finally {
-
-      setLoginLoading(false);
-    }
-  };
 
   const outstanding = (name: string) =>
     (pickups[name] || []).reduce((sum, item) => sum + item.quantity, 0);
