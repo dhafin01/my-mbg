@@ -1,4 +1,3 @@
-
 {
   "expo": {
     "name": "my MBG",
@@ -8,6 +7,21 @@
     "userInterfaceStyle": "light",
     "android": {
       "package": "com.mymbg.sekolah"
-    }
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "mbg-alerts",
+          "enableBackgroundRemoteNotifications": false
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "5bf2bfcb-2579-4a7b-bc4f-fe14c3ff679b"
+      }
+    },
+    "owner": "dhafz"
   }
 }
