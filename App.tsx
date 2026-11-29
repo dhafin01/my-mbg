@@ -80,6 +80,105 @@ useEffect(() => {
   createSession();
 }, []);
 
+useEffect(() => {
+  if (!role) return;
+
+  const today = new Date();
+  const statusDate = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
+
+  const classId =
+    role === "siswa"
+      ? INITIAL_CLASSES.indexOf(className) + 1
+      : null;
+
+  let active = true;
+
+  const loadStatuses = async () => {
+    let query = supabase
+      .from("daily_status")
+      .select("class_id, status, status_date")
+      .eq("status_date", statusDate);
+
+    if (classId !== null) {
+      query = query.eq("class_id", classId);
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      console.log("LOAD STATUS ERROR:", error);
+      return;
+    }
+
+    if (!active || !data) return;
+
+    setStatus((old) => {
+      const updated = { ...old };
+
+      data.forEach((item) => {
+        const name = INITIAL_CLASSES[item.class_id - 1];
+
+        if (name) {
+          updated[name] =
+            item.status === "siap_diambil"
+              ? "Siap Diambil"
+              : "Belum Siap";
+        }
+      });
+
+      return updated;
+    });
+  };
+
+  loadStatuses();
+
+  let channel = supabase
+    .channel(`daily-status-${role}-${classId ?? "all"}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "daily_status",
+        ...(classId !== null
+          ? { filter: `class_id=eq.${classId}` }
+          : {}),
+      },
+      (payload) => {
+        const item = payload.new as {
+          class_id: number;
+          status: string;
+          status_date: string;
+        };
+
+        if (!item || item.status_date !== statusDate) return;
+
+        const name = INITIAL_CLASSES[item.class_id - 1];
+
+        if (!name) return;
+
+        setStatus((old) => ({
+          ...old,
+          [name]:
+            item.status === "siap_diambil"
+              ? "Siap Diambil"
+              : "Belum Siap",
+        }));
+      }
+    )
+    .subscribe();
+
+  return () => {
+    active = false;
+    supabase.removeChannel(channel);
+  };
+}, [role, className]);
+
+
 const handlePinLogin = async () => {
   if (!/^\d{8}$/.test(pin)) {
     Alert.alert("PIN tidak valid", "PIN harus terdiri dari 8 angka.");
@@ -194,15 +293,64 @@ const handlePinLogin = async () => {
     setHistory((old) => [transaction, ...old]);
   };
 
-  const changeStatus = (name: string) => {
+
+const changeStatus = async (name: string) => {
+  const nextStatus =
+    status[name] === "Siap Diambil"
+      ? "Belum Siap"
+      : "Siap Diambil";
+
+  const classId = INITIAL_CLASSES.indexOf(name) + 1;
+
+  try {
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser();
+
+    if (userError) throw userError;
+    if (!userData.user) throw new Error("Sesi login tidak ditemukan.");
+
+    const today = new Date();
+    const statusDate = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0"),
+    ].join("-");
+
+    const { error } = await supabase
+      .from("daily_status")
+      .upsert(
+        {
+          class_id: classId,
+          status: nextStatus === "Siap Diambil"
+            ? "siap_diambil"
+            : "belum_siap",
+          status_date: statusDate,
+          updated_by: userData.user.id,
+        },
+        { onConflict: "class_id,status_date" }
+      );
+
+    if (error) throw error;
+
     setStatus((old) => ({
       ...old,
-      [name]:
-        old[name] === "Siap Diambil"
-          ? "Belum Siap"
-          : "Siap Diambil",
+      [name]: nextStatus,
     }));
-  };
+
+    Alert.alert("Berhasil", `Status ${name} berhasil diperbarui.`);
+} catch (error: any) {
+  console.log("STATUS ERROR:", error);
+
+  Alert.alert(
+    "Gagal mengubah status",
+    error?.message ||
+    error?.details ||
+    JSON.stringify(error) ||
+    "Terjadi kesalahan."
+  );
+}
+};
+
 
   const takeOmpreng = () => {
     const amount = Number(quantity);
