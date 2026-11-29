@@ -1,5 +1,4 @@
-
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -9,13 +8,15 @@ import {
   StyleSheet,
   Alert,
 } from "react-native";
+import { supabase } from "./lib/supabase";
 
 type Role = "admin" | "siswa";
 type Status = "Siap Diambil" | "Belum Siap";
+type TransactionType = "Pengambilan" | "Pengembalian";
 
 type Transaction = {
   id: number;
-  type: "Pengambilan" | "Pengembalian";
+  type: TransactionType;
   quantity: number;
   className: string;
   time: string;
@@ -26,38 +27,188 @@ type Pickup = {
   quantity: number;
 };
 
-const INITIAL_CLASSES = ["X-A", "X-B", "X-C", "XI-A", "XI-B", "XII-A"];
+const INITIAL_CLASSES = [
+  ...Array.from({ length: 12 }, (_, i) => `X-${i + 1}`),
+  ...Array.from({ length: 12 }, (_, i) => `XI-${i + 1}`),
+  ...Array.from({ length: 12 }, (_, i) => `XII-${i + 1}`),
+];
 
 export default function App() {
   const [role, setRole] = useState<Role | null>(null);
-  const [className, setClassName] = useState("X-A");
-  const [selectedClass, setSelectedClass] = useState("X-A");
+
+  const [loginClass, setLoginClass] = useState("X-1");
+  const [pin, setPin] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+
+  const [className, setClassName] = useState("X-1");
+  const [selectedClass, setSelectedClass] = useState("X-1");
+
   const [status, setStatus] = useState<Record<string, Status>>(
     Object.fromEntries(
-      INITIAL_CLASSES.map((c) => [c, "Belum Siap"])
+      INITIAL_CLASSES.map((item) => [item, "Belum Siap"])
     ) as Record<string, Status>
   );
 
   const [pickups, setPickups] = useState<Record<string, Pickup[]>>({});
   const [history, setHistory] = useState<Transaction[]>([]);
   const [quantity, setQuantity] = useState("");
-  const [classes] = useState(INITIAL_CLASSES);
+const classes = INITIAL_CLASSES;
+
+useEffect(() => {
+  const createSession = async () => {
+    try {
+      const { data } = await supabase.auth.getSession();
+
+      if (!data.session) {
+        const { error } = await supabase.auth.signInAnonymously();
+        if (error) throw error;
+      }
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : "Gagal membuat sesi login.";
+      Alert.alert("Koneksi gagal", message);
+    } finally {
+      setAuthReady(true);
+    }
+  };
+
+  createSession();
+}, []);
+
+const handlePinLogin = async () => {
+  if (!/^\d{8}$/.test(pin)) {
+    Alert.alert("PIN tidak valid", "PIN harus terdiri dari 8 angka.");
+    return;
+  }
+    if (!/^\d{8}$/.test(pin)) {
+      Alert.alert("PIN tidak valid", "PIN harus terdiri dari 8 angka.");
+      return;
+    }  useEffect(() => {
+    const createSession = async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+
+        if (!data.session) {
+          const { error } = await supabase.auth.signInAnonymously();
+          if (error) throw error;
+        }
+      } catch (error: unknown) {
+        const message =
+          error instanceof Error ? error.message : "Gagal membuat sesi login.";
+        Alert.alert("Koneksi gagal", message);
+      } finally {
+        setAuthReady(true);
+      }
+
+    if (!authReady) {
+      Alert.alert("Tunggu sebentar", "Sesi login sedang disiapkan.");
+      return;
+    }
+
+    setLoginLoading(true);
+
+    try {
+      let { data } = await supabase.auth.getSession();
+
+      if (!data.session) {
+        const { error: sessionError } =
+          await supabase.auth.signInAnonymously();
+
+        if (sessionError) throw sessionError;
+
+        ({ data } = await supabase.auth.getSession());
+      }
+
+      const isAdmin = loginClass === "ADMIN";
+      const classId = isAdmin
+        ? null
+        : INITIAL_CLASSES.indexOf(loginClass) + 1;
+
+const { data: result, error } = await supabase.functions.invoke(
+  "verify-pin",
+  {
+    body: {
+      access_type: isAdmin ? "admin" : "class",
+      class_id: classId,
+      pin,
+    },
+  }
+);
+
+if (error) {
+  let detail = error.message;
+
+  try {
+    const response = await error.context.clone().text();
+    detail = response || detail;
+  } catch {
+    // Gunakan pesan error awal.
+  }
+
+  throw new Error(detail);
+}
+
+if (result?.error) {
+  throw new Error(result.error);
+}
+
+      setRole(isAdmin ? "admin" : "siswa");
+
+      if (!isAdmin) {
+        setClassName(loginClass);
+        setSelectedClass(loginClass);
+      } else {
+        setSelectedClass("X-1");
+      }
+
+      setPin("");
+
+} catch (error: unknown) {
+  let message =
+    error instanceof Error ? error.message : "Terjadi kesalahan login.";
+
+  const context = (error as { context?: Response })?.context;
+
+  if (context) {
+    try {
+      const responseData = await context.clone().json();
+      if (responseData?.error) {
+        message = responseData.error;
+      }
+    } catch {
+      // Gunakan pesan error awal jika respons bukan JSON.
+    }
+  }
+
+  Alert.alert("Login gagal", message);
+} finally {
+
+      setLoginLoading(false);
+    }
+  };
 
   const outstanding = (name: string) =>
-    (pickups[name] || []).reduce((sum, p) => sum + p.quantity, 0);
+    (pickups[name] || []).reduce((sum, item) => sum + item.quantity, 0);
 
   const totalTaken = (name: string) =>
     history
-      .filter((t) => t.className === name && t.type === "Pengambilan")
-      .reduce((sum, t) => sum + t.quantity, 0);
+      .filter(
+        (item) =>
+          item.className === name && item.type === "Pengambilan"
+      )
+      .reduce((sum, item) => sum + item.quantity, 0);
 
   const totalReturned = (name: string) =>
     history
-      .filter((t) => t.className === name && t.type === "Pengembalian")
-      .reduce((sum, t) => sum + t.quantity, 0);
+      .filter(
+        (item) =>
+          item.className === name && item.type === "Pengembalian"
+      )
+      .reduce((sum, item) => sum + item.quantity, 0);
 
   const recordTransaction = (
-    type: "Pengambilan" | "Pengembalian",
+    type: TransactionType,
     name: string,
     amount: number
   ) => {
@@ -84,37 +235,48 @@ export default function App() {
 
   const takeOmpreng = () => {
     const amount = Number(quantity);
+    const targetClass = role === "admin" ? selectedClass : className;
 
     if (!Number.isInteger(amount) || amount <= 0) {
-      Alert.alert("Jumlah tidak valid", "Masukkan jumlah bilangan bulat lebih dari 0.");
+      Alert.alert(
+        "Jumlah tidak valid",
+        "Masukkan bilangan bulat lebih dari 0."
+      );
       return;
     }
 
-    if (status[selectedClass] !== "Siap Diambil") {
-      Alert.alert("Belum siap", "Kelas ini belum berstatus Siap Diambil.");
+    if (status[targetClass] !== "Siap Diambil") {
+      Alert.alert(
+        "Belum siap",
+        "MBG untuk kelas ini belum siap diambil."
+      );
       return;
     }
 
     setPickups((old) => ({
       ...old,
-      [selectedClass]: [
-        ...(old[selectedClass] || []),
+      [targetClass]: [
+        ...(old[targetClass] || []),
         { id: Date.now(), quantity: amount },
       ],
     }));
 
-    recordTransaction("Pengambilan", selectedClass, amount);
+    recordTransaction("Pengambilan", targetClass, amount);
     setQuantity("");
-    Alert.alert("Berhasil", "Pengambilan ompreng berhasil dicatat.");
+    Alert.alert("Berhasil", "Pengambilan berhasil dicatat.");
   };
 
   const returnOmpreng = () => {
     const amount = Number(quantity);
-    const current = pickups[selectedClass] || [];
-    const total = outstanding(selectedClass);
+    const targetClass = role === "admin" ? selectedClass : className;
+    const current = pickups[targetClass] || [];
+    const total = outstanding(targetClass);
 
     if (!Number.isInteger(amount) || amount <= 0) {
-      Alert.alert("Jumlah tidak valid", "Masukkan jumlah bilangan bulat lebih dari 0.");
+      Alert.alert(
+        "Jumlah tidak valid",
+        "Masukkan bilangan bulat lebih dari 0."
+      );
       return;
     }
 
@@ -127,45 +289,65 @@ export default function App() {
     }
 
     let remaining = amount;
-    const updated = current.map((pickup) => {
-      if (remaining <= 0) return pickup;
 
-      const returned = Math.min(pickup.quantity, remaining);
-      remaining -= returned;
+    const updated = current
+      .map((pickup) => {
+        if (remaining <= 0) return pickup;
 
-      return {
-        ...pickup,
-        quantity: pickup.quantity - returned,
-      };
-    }).filter((pickup) => pickup.quantity > 0);
+        const returned = Math.min(pickup.quantity, remaining);
+        remaining -= returned;
+
+        return {
+          ...pickup,
+          quantity: pickup.quantity - returned,
+        };
+      })
+      .filter((pickup) => pickup.quantity > 0);
 
     setPickups((old) => ({
       ...old,
-      [selectedClass]: updated,
+      [targetClass]: updated,
     }));
 
-    recordTransaction("Pengembalian", selectedClass, amount);
+    recordTransaction("Pengembalian", targetClass, amount);
     setQuantity("");
-    Alert.alert("Berhasil", "Pengembalian ompreng berhasil dicatat.");
+    Alert.alert("Berhasil", "Pengembalian berhasil dicatat.");
   };
 
-  const logout = () => {
+  const logout = async () => {
     setRole(null);
+    setPin("");
     setQuantity("");
+
+    try {
+      await supabase.auth.signOut();
+      await supabase.auth.signInAnonymously();
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : "Gagal mengatur sesi baru.";
+      Alert.alert("Peringatan", message);
+    }
   };
 
   const Button = ({
     label,
     onPress,
     color = "#2563eb",
+    disabled = false,
   }: {
     label: string;
     onPress: () => void;
     color?: string;
+    disabled?: boolean;
   }) => (
     <TouchableOpacity
-      style={[styles.button, { backgroundColor: color }]}
+      style={[
+        styles.button,
+        { backgroundColor: color },
+        disabled && styles.disabledButton,
+      ]}
       onPress={onPress}
+      disabled={disabled}
     >
       <Text style={styles.buttonText}>{label}</Text>
     </TouchableOpacity>
@@ -174,23 +356,114 @@ export default function App() {
   if (!role) {
     return (
       <View style={styles.container}>
-        <Text style={styles.logo}>my MBG</Text>
-        <Text style={styles.subtitle}>
-          Sistem Pengelolaan Ompreng Sekolah
-        </Text>
+        <ScrollView keyboardShouldPersistTaps="handled">
+          <View style={styles.loginHeader}>
+            <Text style={styles.logo}>my MBG</Text>
+            <Text style={styles.subtitle}>
+              Sistem Pengelolaan Ompreng Sekolah
+            </Text>
+          </View>
 
-        <View style={styles.card}>
-          <Text style={styles.heading}>Masuk sebagai</Text>
-          <Button label="Admin / Guru Piket" onPress={() => setRole("admin")} />
-          <Button
-            label="Siswa / Ketua Kelas"
-            color="#059669"
-            onPress={() => setRole("siswa")}
-          />
-          <Text style={styles.note}>
-            Mode demo: pilih peran untuk mencoba aplikasi.
-          </Text>
-        </View>
+          <View style={styles.card}>
+            <Text style={styles.heading}>Login MyMBG</Text>
+
+            <Text style={styles.label}>Pilih jenis akun</Text>
+
+            <View style={styles.roleButtons}>
+              <TouchableOpacity
+                style={[
+                  styles.roleButton,
+                  loginClass === "ADMIN" && styles.activeRoleButton,
+                ]}
+                onPress={() => setLoginClass("ADMIN")}
+              >
+                <Text
+                  style={[
+                    styles.roleButtonText,
+                    loginClass === "ADMIN" && styles.activeRoleButtonText,
+                  ]}
+                >
+                  Admin / Guru Piket
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.roleButton,
+                  loginClass !== "ADMIN" && styles.activeRoleButton,
+                ]}
+                onPress={() => {
+                  if (loginClass === "ADMIN") setLoginClass("X-1");
+                }}
+              >
+                <Text
+                  style={[
+                    styles.roleButtonText,
+                    loginClass !== "ADMIN" && styles.activeRoleButtonText,
+                  ]}
+                >
+                  Siswa / Ketua Kelas
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {loginClass !== "ADMIN" && (
+              <>
+                <Text style={styles.label}>Pilih kelas</Text>
+
+                <View style={styles.classList}>
+                  {classes.map((item) => (
+                    <TouchableOpacity
+                      key={item}
+                      onPress={() => setLoginClass(item)}
+                      style={[
+                        styles.classButton,
+                        loginClass === item && styles.activeClass,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.classText,
+                          loginClass === item && styles.activeClassText,
+                        ]}
+                      >
+                        {item}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            )}
+
+            <Text style={styles.label}>PIN 8 angka</Text>
+
+            <TextInput
+              style={styles.input}
+              keyboardType="number-pad"
+              maxLength={8}
+              secureTextEntry
+              value={pin}
+              onChangeText={setPin}
+              placeholder="Masukkan PIN"
+            />
+
+            <Button
+              label={
+                !authReady
+                  ? "Menyiapkan sesi..."
+                  : loginLoading
+                    ? "Memproses..."
+                    : "Masuk"
+              }
+              onPress={handlePinLogin}
+              disabled={!authReady || loginLoading}
+            />
+
+            <Text style={styles.note}>
+              Gunakan PIN yang diberikan oleh pihak sekolah.
+            </Text>
+          </View>
+        </ScrollView>
       </View>
     );
   }
@@ -206,6 +479,7 @@ export default function App() {
             {role === "admin" ? "Panel Admin" : `Kelas ${className}`}
           </Text>
         </View>
+
         <TouchableOpacity onPress={logout}>
           <Text style={styles.logout}>Keluar</Text>
         </TouchableOpacity>
@@ -215,6 +489,7 @@ export default function App() {
         {role === "admin" && (
           <View style={styles.card}>
             <Text style={styles.heading}>Pilih Kelas</Text>
+
             <View style={styles.classList}>
               {classes.map((item) => (
                 <TouchableOpacity
@@ -239,38 +514,9 @@ export default function App() {
           </View>
         )}
 
-        {role === "siswa" && (
-          <View style={styles.card}>
-            <Text style={styles.heading}>Pilih Kelas Demo</Text>
-            <View style={styles.classList}>
-              {classes.map((item) => (
-                <TouchableOpacity
-                  key={item}
-                  onPress={() => setClassName(item)}
-                  style={[
-                    styles.classButton,
-                    className === item && styles.activeClass,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.classText,
-                      className === item && styles.activeClassText,
-                    ]}
-                  >
-                    {item}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <Text style={styles.note}>
-              Pemilihan kelas ini hanya untuk simulasi.
-            </Text>
-          </View>
-        )}
-
         <View style={styles.card}>
           <Text style={styles.heading}>Status MBG</Text>
+
           <Text
             style={[
               styles.status,
@@ -294,7 +540,9 @@ export default function App() {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.heading}>Data Ompreng - {visibleClass}</Text>
+          <Text style={styles.heading}>
+            Data Ompreng - {visibleClass}
+          </Text>
 
           <View style={styles.stats}>
             <View style={styles.statBox}>
@@ -303,12 +551,14 @@ export default function App() {
               </Text>
               <Text style={styles.statLabel}>Diambil</Text>
             </View>
+
             <View style={styles.statBox}>
               <Text style={styles.statNumber}>
                 {totalReturned(visibleClass)}
               </Text>
               <Text style={styles.statLabel}>Dikembalikan</Text>
             </View>
+
             <View style={styles.statBox}>
               <Text style={styles.statNumber}>
                 {outstanding(visibleClass)}
@@ -318,38 +568,39 @@ export default function App() {
           </View>
         </View>
 
-        {role === "admin" && (
-          <View style={styles.card}>
-            <Text style={styles.heading}>Transaksi Ompreng</Text>
-            <TextInput
-              style={styles.input}
-              keyboardType="numeric"
-              placeholder="Masukkan jumlah ompreng"
-              value={quantity}
-              onChangeText={setQuantity}
-            />
-            <Button label="Catat Pengambilan" onPress={takeOmpreng} />
-            <Button
-              label="Catat Pengembalian"
-              color="#059669"
-              onPress={returnOmpreng}
-            />
-          </View>
-        )}
+        <View style={styles.card}>
+          <Text style={styles.heading}>Transaksi Ompreng</Text>
+
+          <TextInput
+            style={styles.input}
+            keyboardType="number-pad"
+            placeholder="Masukkan jumlah ompreng"
+            value={quantity}
+            onChangeText={setQuantity}
+          />
+
+          <Button
+            label="Catat Pengambilan"
+            onPress={takeOmpreng}
+          />
+
+          <Button
+            label="Catat Pengembalian"
+            color="#059669"
+            onPress={returnOmpreng}
+          />
+        </View>
 
         <View style={styles.card}>
           <Text style={styles.heading}>Riwayat Transaksi</Text>
-          {history.filter((t) =>
-            role === "admin" ? t.className === selectedClass : t.className === className
+
+          {history.filter(
+            (item) => item.className === visibleClass
           ).length === 0 ? (
             <Text style={styles.note}>Belum ada transaksi.</Text>
           ) : (
             history
-              .filter((t) =>
-                role === "admin"
-                  ? t.className === selectedClass
-                  : t.className === className
-              )
+              .filter((item) => item.className === visibleClass)
               .map((item) => (
                 <View key={item.id} style={styles.historyItem}>
                   <View>
@@ -358,6 +609,7 @@ export default function App() {
                     </Text>
                     <Text style={styles.note}>{item.time}</Text>
                   </View>
+
                   <Text style={styles.historyQuantity}>
                     {item.quantity} buah
                   </Text>
@@ -376,6 +628,11 @@ const styles = StyleSheet.create({
     backgroundColor: "#f1f5f9",
     paddingTop: 55,
     paddingHorizontal: 18,
+  },
+  loginHeader: {
+    alignItems: "center",
+    marginTop: 35,
+    marginBottom: 25,
   },
   header: {
     flexDirection: "row",
@@ -408,15 +665,44 @@ const styles = StyleSheet.create({
     color: "#1e293b",
     marginBottom: 13,
   },
+  label: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#334155",
+    marginTop: 12,
+    marginBottom: 8,
+  },
   button: {
     padding: 14,
     borderRadius: 9,
     alignItems: "center",
     marginTop: 9,
   },
+  disabledButton: {
+    opacity: 0.5,
+  },
   buttonText: {
     color: "#fff",
     fontWeight: "bold",
+  },
+  roleButtons: {
+    gap: 8,
+  },
+  roleButton: {
+    padding: 13,
+    borderRadius: 9,
+    backgroundColor: "#e2e8f0",
+    alignItems: "center",
+  },
+  activeRoleButton: {
+    backgroundColor: "#2563eb",
+  },
+  roleButtonText: {
+    color: "#334155",
+    fontWeight: "600",
+  },
+  activeRoleButtonText: {
+    color: "#fff",
   },
   note: {
     fontSize: 12,
@@ -477,6 +763,7 @@ const styles = StyleSheet.create({
     borderColor: "#cbd5e1",
     padding: 13,
     borderRadius: 9,
+    marginTop: 5,
   },
   historyItem: {
     flexDirection: "row",
