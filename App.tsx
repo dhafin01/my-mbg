@@ -49,6 +49,8 @@ const INITIAL_CLASSES = [
 export default function App() {
 
 async function registerPushToken(classId: number) {
+  console.log("REGISTER PUSH DIPANGGIL:", classId);
+
   try {
     if (!Constants.expoConfig?.extra?.eas?.projectId) {
       throw new Error("Project ID Expo belum dikonfigurasi.");
@@ -98,7 +100,7 @@ async function registerPushToken(classId: number) {
           expo_push_token: tokenResult.data,
           updated_at: new Date().toISOString(),
         },
-        { onConflict: "expo_push_token" }
+        { onConflict: "user_id,expo_push_token" }
       );
 
     if (error) throw error;
@@ -414,12 +416,35 @@ const changeStatus = async (name: string) => {
         { onConflict: "class_id,status_date" }
       );
 
-    if (error) throw error;
 
-    setStatus((old) => ({
-      ...old,
-      [name]: nextStatus,
-    }));
+if (error) throw error;
+
+setStatus((old) => ({
+  ...old,
+  [name]: nextStatus,
+}));
+
+// Kirim notifikasi jika MBG sudah siap
+if (nextStatus === "Siap Diambil") {
+  const { data: notificationData, error: notificationError } =
+    await supabase.functions.invoke("send-mbg-notification", {
+      body: {
+        class_id: classId,
+        status: "siap_diambil",
+      },
+    });
+
+  if (notificationError) {
+    console.log("NOTIFICATION ERROR:", notificationError);
+    Alert.alert(
+      "Status berhasil, notifikasi gagal",
+      notificationError.message
+    );
+    return;
+  }
+
+  console.log("NOTIFIKASI BERHASIL:", notificationData);
+}
 
     Alert.alert("Berhasil", `Status ${name} berhasil diperbarui.`);
 } catch (error: any) {

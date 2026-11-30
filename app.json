@@ -5,9 +5,10 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "android": {
-      "package": "com.mymbg.sekolah"
-    },
+"android": {
+  "package": "com.mymbg.sekolah",
+  "googleServicesFile": "./google-services.json"
+},
     "plugins": [
       [
         "expo-notifications",

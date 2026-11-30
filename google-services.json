@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "162936996421",
+    "project_id": "my-mbg-9fac2",
+    "storage_bucket": "my-mbg-9fac2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:162936996421:android:61132c6f14540eacd0592c",
+        "android_client_info": {
+          "package_name": "com.mymbg.sekolah"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA5KShSX_ltg5TgOYp1WatNAR39P8Wx98I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
