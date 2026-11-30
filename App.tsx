@@ -8,7 +8,20 @@ import {
   StyleSheet,
   Alert,
 } from "react-native";
+
+import * as Notifications from "expo-notifications";
+import Constants from "expo-constants";
+
 import { supabase } from "./lib/supabase";
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
 
 type Role = "admin" | "siswa";
 type Status = "Siap Diambil" | "Belum Siap";
@@ -34,6 +47,73 @@ const INITIAL_CLASSES = [
 ];
 
 export default function App() {
+
+async function registerPushToken(classId: number) {
+  try {
+    if (!Constants.expoConfig?.extra?.eas?.projectId) {
+      throw new Error("Project ID Expo belum dikonfigurasi.");
+    }
+
+    const permission = await Notifications.getPermissionsAsync();
+    let finalStatus = permission.status;
+
+    if (finalStatus !== "granted") {
+      const requested = await Notifications.requestPermissionsAsync();
+      finalStatus = requested.status;
+    }
+
+    if (finalStatus !== "granted") {
+      Alert.alert(
+        "Izin notifikasi diperlukan",
+        "Aktifkan izin notifikasi agar pengingat MBG bisa diterima."
+      );
+      return;
+    }
+
+    await Notifications.setNotificationChannelAsync("mbg-alerts", {
+      name: "Notifikasi MBG",
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      sound: "default",
+    });
+
+    const projectId = Constants.expoConfig.extra.eas.projectId;
+
+    const tokenResult = await Notifications.getExpoPushTokenAsync({
+      projectId,
+    });
+
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser();
+
+    if (userError) throw userError;
+    if (!userData.user) throw new Error("Sesi pengguna tidak ditemukan.");
+
+    const { error } = await supabase
+      .from("device_tokens")
+      .upsert(
+        {
+          user_id: userData.user.id,
+          class_id: classId,
+          expo_push_token: tokenResult.data,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "expo_push_token" }
+      );
+
+    if (error) throw error;
+
+    console.log("Perangkat berhasil didaftarkan.");
+  } catch (error: unknown) {
+    console.log("PUSH REGISTRATION ERROR:", error);
+
+    Alert.alert(
+      "Pendaftaran notifikasi gagal",
+      error instanceof Error ? error.message : "Terjadi kesalahan."
+    );
+  }
+}
+
   const [role, setRole] = useState<Role | null>(null);
 
   const [loginClass, setLoginClass] = useState("X-1");
@@ -237,12 +317,16 @@ const handlePinLogin = async () => {
 
     setRole(isAdmin ? "admin" : "siswa");
 
-    if (!isAdmin) {
-      setClassName(loginClass);
-      setSelectedClass(loginClass);
-    } else {
-      setSelectedClass("X-1");
-    }
+if (!isAdmin) {
+  setClassName(loginClass);
+  setSelectedClass(loginClass);
+
+  if (classId !== null && classId > 0) {
+    await registerPushToken(classId);
+  }
+} else {
+  setSelectedClass("X-1");
+}
 
     setPin("");
   } catch (error: unknown) {
